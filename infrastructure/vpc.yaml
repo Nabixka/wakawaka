@@ -1,0 +1,339 @@
+Resources:
+
+  myVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 20.1.0.0/20
+      EnableDnsSupport: 'true'
+      EnableDnsHostnames: 'true'
+      Tags:
+       - Key: Name
+         Value: lks-vpc-serverless
+
+  ipv6CidrBlock:
+    Type: AWS::EC2::VPCCidrBlock
+    Properties:
+      VpcId: !Ref myVPC
+      AmazonProvidedIpv6CidrBlock: true
+
+# ==================================================
+  myPublicSubnet1a:
+    DependsOn: ipv6CidrBlock
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref myVPC
+      CidrBlock: 20.1.0.0/25
+      AvailabilityZone: "us-east-1a"
+      Ipv6CidrBlock: !Select [ 0, !Cidr [ !Select [ 0, !GetAtt myVPC.Ipv6CidrBlocks], 256, 64 ]]
+      AssignIpv6AddressOnCreation: true
+      Tags:
+      - Key: Name
+        Value: lks-public-subnet-1a
+
+  myPublicSubnet1b:
+    DependsOn: ipv6CidrBlock
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref myVPC
+      CidrBlock: 20.1.1.0/25
+      AvailabilityZone: "us-east-1b"
+      Ipv6CidrBlock: !Select [ 1, !Cidr [ !Select [ 0, !GetAtt myVPC.Ipv6CidrBlocks], 256, 64 ]]
+      AssignIpv6AddressOnCreation: true
+      Tags:
+      - Key: Name
+        Value: lks-public-subnet-1b
+
+  myPrivateSubnet1a:
+    DependsOn: ipv6CidrBlock
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref myVPC
+      CidrBlock: 20.1.11.0/25
+      AvailabilityZone: "us-east-1a"
+      Ipv6CidrBlock: !Select [ 2, !Cidr [ !Select [ 0, !GetAtt myVPC.Ipv6CidrBlocks], 256, 64 ]]
+      AssignIpv6AddressOnCreation: true
+      Tags:
+      - Key: Name
+        Value: lks-private-subnet-1a
+
+  myPrivateSubnet1b:
+    DependsOn: ipv6CidrBlock
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref myVPC
+      CidrBlock: 20.1.12.0/25
+      AvailabilityZone: "us-east-1b"
+      Ipv6CidrBlock: !Select [ 3, !Cidr [ !Select [ 0, !GetAtt myVPC.Ipv6CidrBlocks], 256, 64 ]]
+      AssignIpv6AddressOnCreation: true
+      Tags:
+      - Key: Name
+        Value: lks-private-subnet-1b
+
+# =======================================================
+
+  myInternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+      - Key: Name
+        Value: lks-igw
+
+  myEgressOnlyInternetGateway: 
+    Type: AWS::EC2::EgressOnlyInternetGateway
+    Properties: 
+      VpcId: !Ref myVPC
+      Tags:
+      - Key: Name
+        Value: lks-egw
+      
+# =======================================================
+
+  AttachGateway:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId:
+         Ref: myVPC
+      InternetGatewayId:
+         Ref: myInternetGateway
+
+# =========================================================
+
+  myPublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId:  
+        Ref: myVPC
+      Tags:
+      - Key: Name
+        Value: lks-public-rtb
+  
+  myPrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId:  
+        Ref: myVPC
+      Tags:
+      - Key: Name
+        Value: lks-private-rtb
+
+# ============================================================
+
+  myIgwRoute:
+    Type: AWS::EC2::Route
+    DependsOn: AttachGateway
+    Properties:
+       RouteTableId:
+         Ref: myPublicRouteTable
+       DestinationCidrBlock: 0.0.0.0/0
+       GatewayId:
+         Ref: myInternetGateway
+      
+  myEgwRoute:
+    Type: AWS::EC2::Route
+    Properties:
+       RouteTableId:
+         Ref: myPrivateRouteTable
+       DestinationIpv6CidrBlock: ::/0
+       EgressOnlyInternetGatewayId: !Ref myEgressOnlyInternetGateway
+
+# ================================================================
+
+  myPublicSubnet1aAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId:
+        Ref: myPublicSubnet1a
+      RouteTableId:
+        Ref: myPublicRouteTable
+
+  myPublicSubnet1bAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId:
+        Ref: myPublicSubnet1b
+      RouteTableId:
+        Ref: myPublicRouteTable
+
+  myPrivateSubnet1aAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId:
+        Ref: myPrivateSubnet1a
+      RouteTableId:
+        Ref: myPrivateRouteTable
+
+  myPrivateSubnet1bAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId:
+        Ref: myPrivateSubnet1b
+      RouteTableId:
+        Ref: myPrivateRouteTable
+
+# ================================================================
+
+  SgLambda:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: lks-sg-lambda
+      GroupDescription: Security For Lambda Function
+      VpcId: !Ref myVPC
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      Tags:
+      - Key: Name
+        Value: lks-sg-lambda
+      
+  SgRds:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security for RDS
+      VpcId: !Ref myVPC
+      GroupName: lks-sg-rds
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref SgLambda
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      Tags:
+      - Key: Name
+        Value: lks-sg-rds
+
+  SgEndpoint:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security for VPC Endpoint
+      VpcId: !Ref myVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 20.1.0.0/20
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 20.1.0.0/20
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      GroupName: lks-sg-vpc-endpoint
+      Tags:
+      - Key: Name
+        Value: lks-sg-vpc-endpoint
+
+# ===========================================================
+
+  SNSEndpoint:
+    Type: 'AWS::EC2::VPCEndpoint'
+    Properties:
+      VpcEndpointType: 'Interface'
+      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.sns'
+      VpcId: !Ref myVPC
+      PrivateDnsEnabled: true
+      SubnetIds: 
+        - !Ref myPrivateSubnet1a
+        - !Ref myPrivateSubnet1b
+      SecurityGroupIds:
+        - !Ref SgEndpoint
+      Tags:
+      - Key: Name
+        Value: lks-sns-endpoints
+
+  StepFunctionEndpoint:
+    Type: 'AWS::EC2::VPCEndpoint'
+    Properties:
+      VpcEndpointType: 'Interface'
+      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.states'
+      VpcId: !Ref myVPC
+      PrivateDnsEnabled: true
+      SubnetIds: 
+        - !Ref myPrivateSubnet1a
+        - !Ref myPrivateSubnet1b
+      SecurityGroupIds:
+        - !Ref SgEndpoint
+      Tags:
+      - Key: Name
+        Value: lks-steps-endpoints
+
+  EventBridgeEndpoint:
+    Type: 'AWS::EC2::VPCEndpoint'
+    Properties:
+      VpcEndpointType: 'Interface'
+      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.events'
+      VpcId: !Ref myVPC
+      PrivateDnsEnabled: true
+      SubnetIds: 
+        - !Ref myPrivateSubnet1a
+        - !Ref myPrivateSubnet1b
+      SecurityGroupIds:
+        - !Ref SgEndpoint
+      Tags:
+      - Key: Name
+        Value: lks-eventbridge-endpoints
+  
+  S3GatewayEndpoint:
+    Type: 'AWS::EC2::VPCEndpoint'
+    Properties:
+      VpcEndpointType: 'Gateway'
+      VpcId: !Ref myVPC
+      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.s3'
+      RouteTableIds:
+        - !Ref myPrivateRouteTable
+      Tags:
+      - Key: Name
+        Value: lks-s3-endpoints
+
+
+Outputs:
+
+  VPCID:
+    Description: VPC Id
+    Value: !Ref myVPC
+    Export:
+      Name: VPCID
+    
+  PUBLICSUBNET1A:
+    Description: Public Subnet 1a Id
+    Value: !Ref myPublicSubnet1a
+    Export:
+      Name: PUBLICSUBNET1A
+
+  PUBLICSUBNET1B:
+    Description: Public Subnet 1b Id
+    Value: !Ref myPublicSubnet1b
+    Export:
+      Name: PUBLICSUBNET1B
+
+  PRIVATESUBNET1A:
+    Description: Private Subnet 1a Id
+    Value: !Ref myPrivateSubnet1a
+    Export:
+      Name: PRIVATESUBNET1A
+
+  PRIVATESUBNET1B:
+    Description: Private Subnet 1b Id
+    Value: !Ref myPrivateSubnet1b
+    Export:
+      Name: PRIVATESUBNET1B
+
+  SGLAMBDA:
+    Description: SG Lambda
+    Value: !Ref SgLambda
+    Export:
+      Name: SGLAMBDA
+
+  SGRDS:
+    Description: SG RDS
+    Value: !Ref SgRds
+    Export:
+      Name: SGRDS
+
+  SGENDPOINT:
+    Description: SG Vpc Endpoint
+    Value: !Ref SgEndpoint
+    Export:
+      Name: SGENDPOINT

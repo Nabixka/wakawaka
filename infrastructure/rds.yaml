@@ -1,0 +1,29 @@
+Resources:
+  myDBSubnetGroup: 
+    Type: AWS::RDS::DBSubnetGroup
+    Properties: 
+      DBSubnetGroupName: lks-subnet-group
+      DBSubnetGroupDescription: Subnet Group For RD
+      SubnetIds: 
+        - !ImportValue PRIVATESUBNET1A 
+        - !ImportValue PRIVATESUBNET1B
+
+  MyDB:
+    Type: 'AWS::RDS::DBInstance'
+    Properties:
+      DBInstanceIdentifier: lks-rds-orders
+      DBName: ordersdb
+      DBInstanceClass: db.t3.micro
+      AllocatedStorage: 20
+      Engine: postgres
+      EngineVersion: "15"
+      MasterUsername: dbadmin
+      MasterUserPassword: TechnoCloud2026!
+      StorageType: gp3
+      DBSubnetGroupName: !Ref myDBSubnetGroup
+      PubliclyAccessible: false
+      AutomaticBackupReplicationRegion: us-east-1
+      AutomaticBackupReplicationRetentionPeriod: 7
+      BackupRetentionPeriod: 7
+      VPCSecurityGroups: 
+        - !ImportValue SGRDS
